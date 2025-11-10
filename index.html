@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <title>AI Music Recommender</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <style>
+        /* NON-RESPONSIVE fixed-layout page */
+        :root {
+            --card-w: 820px;
+            --main-w: 900px;
+            --accent: #6b5b95;
+            --muted: #666;
+        }
+
+        body {
+            font-family: Inter, Arial, Helvetica, sans-serif;
+            background: #f4f5f7;
+            color: #222;
+        }
+
+        .page {
+            width: var(--main-w);
+            margin: 30px auto;
+            background: #fff;
+            border: 1px solid #e0e0e5;
+            box-shadow: 0 6px 20px rgba(20, 20, 50, 0.06);
+            padding: 26px;
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+        }
+
+        .logo {
+            width: 64px;
+            height: 64px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #8ec5ff, #e0c3fc);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            color: #fff;
+            font-size: 20px;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 22px;
+            letter-spacing: 0.2px;
+        }
+
+        p.lead {
+            margin: 6px 0 18px 0;
+            color: var(--muted);
+        }
+
+        .controls {
+            margin-top: 18px;
+            display: flex;
+            gap: 14px;
+            align-items: center;
+        }
+
+        .controls select,
+        .controls input {
+            padding: 10px 12px;
+            border-radius: 8px;
+            border: 1px solid #d6d6df;
+            font-size: 14px;
+        }
+
+        .controls button {
+            padding: 10px 14px;
+            border-radius: 8px;
+            border: none;
+            background: var(--accent);
+            color: white;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        .description {
+            background: #fafafa;
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid #f0f0f3;
+            margin-top: 16px;
+            color: #444;
+        }
+
+        .results {
+            margin-top: 20px;
+        }
+
+        .card {
+            width: var(--card-w);
+            background: white;
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 12px;
+            border: 1px solid #eef0f6;
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+
+        .art {
+            width: 86px;
+            height: 86px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #ffe7a1, #ffd1dc);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+        }
+
+        .meta {
+            flex: 1;
+        }
+
+        .meta h3 {
+            margin: 0;
+            font-size: 16px;
+        }
+
+        .meta p {
+            margin: 6px 0 0 0;
+            color: var(--muted);
+            font-size: 13px;
+        }
+
+        .tags {
+            margin-top: 6px;
+            color: #555;
+            font-size: 13px;
+        }
+
+        .score {
+            min-width: 92px;
+            text-align: right;
+        }
+
+        .score .num {
+            font-weight: 700;
+            font-size: 18px;
+            color: var(--accent);
+        }
+
+        footer {
+            margin-top: 28px;
+            color: var(--muted);
+            font-size: 13px;
+        }
+
+        /* small helper, not responsive either */
+        .muted {
+            color: var(--muted);
+            font-size: 13px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="page">
+        <header>
+            <div class="logo">MR</div>
+            <div>
+                <h1>AI Music Recommender</h1>
+                <p class="lead">Type a song name, choose a genre or enter a song ID — get top 5 song recommendations
+                    based on tempo, popularity and genre similarity.</p>
+            </div>
+        </header>
+
+        <div class="description">
+            <strong>How it works:</strong>
+            <span class="muted">When you provide a song (name or ID) we find similar tracks by combining tempo
+                proximity, genre match and candidate popularity. If you provide a genre, we return the most popular
+                songs in that genre. This is a client-side demo — replace the local dataset with your backend for
+                production.</span>
+        </div>
+
+        <div class="controls">
+            <select id="mode">
+                <option value="song">Search by Song Name</option>
+                <option value="genre">Search by Genre</option>
+                <option value="id">Search by Song ID</option>
+            </select>
+            <input id="query" placeholder="Enter song name, genre or ID" style="width:460px;">
+            <button id="run">Recommend Top 5</button>
+        </div>
+
+        <div class="results" id="results">
+            <!-- results injected here -->
+        </div>
+
+        <footer>
+            Tip: This demo uses a small in-browser dataset (tempo in BPM, popularity 0-100). For real production, send
+            features to a server-side model (content-based / hybrid) and use collaborative metrics too.
+        </footer>
+    </div>
+
+    <!-- <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script> -->
+    <script>
+        let SONGS = [];
+
+        Papa.parse("tcc_ceds_music-v.csv", {
+            download: true,
+            header: true,
+            complete: function (results) {
+                SONGS = results.data.map((song, index) => ({
+                    id: index + 1, // auto-generate ID
+                    title: song.track_name,
+                    artist: song.artist_name,
+                    genre: song.genre,
+                    tempo: Math.round((Number(song.danceability) + Number(song.energy)) * 60), // estimated
+                    popularity: Math.round((Number(song.danceability) * 0.5 + Number(song.energy) * 0.5) * 100)
+                })).filter(song =>
+                    song.title && song.artist && song.genre && !isNaN(song.popularity)
+                );
+
+                console.log("✅ Loaded", SONGS.length, "songs from CSV!");
+            }
+        });
+
+
+        // Utility: normalize and simple similarity scoring
+        function recommendByGenre(genre, topN = 5) {
+            const candidates = SONGS.filter(s => s.genre.toLowerCase() === genre.toLowerCase());
+            if (!candidates.length) return [];
+            // sort by popularity desc
+            candidates.sort((a, b) => b.popularity - a.popularity);
+            return candidates.slice(0, topN);
+        }
+
+        function recommendBySongName(name, topN = 5) {
+            const source = SONGS.find(s => s.title.toLowerCase() === name.toLowerCase());
+            if (!source) return null; // indicate not found exactly
+            return scoreAndPick(source, topN);
+        }
+
+        function recommendById(id, topN = 5) {
+            const source = SONGS.find(s => Number(s.id) === Number(id));
+            if (!source) return null;
+            return scoreAndPick(source, topN);
+        }
+
+        function scoreAndPick(source, topN) {
+            // For each candidate (excluding the source itself), compute a heuristic score:
+            // score = (100 - tempoDiff) + (genreMatch? 50 : 0) + candidate.popularity
+            // Higher is better. This blends tempo proximity, genre match, and popularity.
+            const scored = SONGS.filter(s => s.id !== source.id).map(c => {
+                const tempoDiff = Math.abs(c.tempo - source.tempo);
+                const tempoScore = Math.max(0, 100 - tempoDiff); // larger when tempo is closer
+                const genreBonus = (c.genre === source.genre) ? 50 : 0;
+                const total = tempoScore + genreBonus + c.popularity;
+                return { ...c, score: Math.round(total) };
+            });
+            scored.sort((a, b) => b.score - a.score);
+            return scored.slice(0, topN);
+        }
+
+        function renderResults(container, list, message) {
+            container.innerHTML = '';
+            const heading = document.createElement('div');
+            heading.className = 'muted';
+            heading.textContent = message;
+            container.appendChild(heading);
+
+            if (!list || !list.length) {
+                const n = document.createElement('div');
+                n.style.marginTop = '12px';
+                n.textContent = 'No recommendations found.';
+                container.appendChild(n);
+                return;
+            }
+
+            list.forEach(item => {
+                const card = document.createElement('div');
+                card.className = 'card';
+
+                const art = document.createElement('div');
+                art.className = 'art';
+                art.textContent = item.title.split(' ').map(s => s[0] || '').slice(0, 2).join('');
+
+                const meta = document.createElement('div');
+                meta.className = 'meta';
+                const h3 = document.createElement('h3');
+                h3.textContent = item.title + ' — ' + item.artist;
+                const p = document.createElement('p');
+                p.textContent = item.genre + ' • ' + item.tempo + ' BPM • Popularity ' + item.popularity;
+                const tags = document.createElement('div');
+                tags.className = 'tags';
+                tags.textContent = 'Song ID: ' + item.id;
+
+                meta.appendChild(h3);
+                meta.appendChild(p);
+                meta.appendChild(tags);
+
+                const score = document.createElement('div');
+                score.className = 'score';
+                const num = document.createElement('div');
+                num.className = 'num';
+                num.textContent = item.score !== undefined ? item.score : item.popularity;
+                const lbl = document.createElement('div');
+                lbl.className = 'muted';
+                lbl.textContent = item.score !== undefined ? 'match score' : 'popularity';
+                score.appendChild(num);
+                score.appendChild(lbl);
+
+                card.appendChild(art);
+                card.appendChild(meta);
+                card.appendChild(score);
+
+                container.appendChild(card);
+            });
+        }
+
+        // Wire UI
+        document.getElementById('run').addEventListener('click', () => {
+            const mode = document.getElementById('mode').value;
+            const q = document.getElementById('query').value.trim();
+            const results = document.getElementById('results');
+
+            if (!q) { renderResults(results, [], 'Please enter a query.'); return; }
+
+            if (mode === 'genre') {
+                const list = recommendByGenre(q, 5);
+                renderResults(results, list, `Top ${list.length} songs for genre: ${q}`);
+                return;
+            }
+
+            if (mode === 'song') {
+                const list = recommendBySongName(q, 5);
+                if (list === null) {
+                    // try fuzzy match by substring
+                    const alt = SONGS.filter(s => s.title.toLowerCase().includes(q.toLowerCase()));
+                    if (alt.length) {
+                        renderResults(results, [], 'Exact song not found. Did you mean one of these titles?');
+                        const opts = alt.map(a => `${a.title} — ID:${a.id}`).join('\n');
+                        const msg = document.createElement('pre');
+                        msg.style.marginTop = '8px';
+                        msg.style.background = '#fff';
+                        msg.style.padding = '8px';
+                        msg.style.border = '1px solid #eee';
+                        msg.textContent = opts;
+                        results.appendChild(msg);
+                    } else {
+                        renderResults(results, [], 'Song not found. Try exact title or try searching by genre or ID.');
+                    }
+                    return;
+                }
+                renderResults(results, list, `Recommendations similar to song: ${q}`);
+                return;
+            }
+
+            if (mode === 'id') {
+                const list = recommendById(q, 5);
+                if (list === null) { renderResults(results, [], 'Song ID not found.'); return; }
+                renderResults(results, list, `Recommendations similar to song ID: ${q}`);
+            }
+        });
+
+        // Optional: allow Enter key
+        document.getElementById('query').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') document.getElementById('run').click();
+        });
+
+    </script>
+</body>
+
+</html>
